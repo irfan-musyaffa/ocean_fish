@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Aqua Rush: Coral Guardian</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: linear-gradient(to bottom, #1e3a8a, #3b82f6);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            touch-action: none;
+            user-select: none;
+        }
+        canvas {
+            display: block;
+        }
+        #ui {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            pointer-events: none;
+            padding: 20px;
+            color: white;
+            display: flex;
+            justify-content: space-between;
+        }
+        .stats-box {
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(5px);
+            padding: 10px 20px;
+            border-radius: 20px;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+        }
+        #overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 20, 40, 0.8);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            color: white;
+            text-align: center;
+        }
+        .btn {
+            background: #fbbf24;
+            color: #78350f;
+            padding: 15px 40px;
+            border-radius: 30px;
+            font-weight: bold;
+            font-size: 1.25rem;
+            cursor: pointer;
+            border: none;
+            transition: transform 0.2s;
+            pointer-events: auto;
+            margin-top: 20px;
+        }
+        .btn:hover { transform: scale(1.1); }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="ui">
+        <div class="stats-box">
+            <span class="text-sm uppercase tracking-wider block">Mutiara</span>
+            <span id="score" class="text-2xl font-bold">0</span>
+        </div>
+        <div class="stats-box text-right">
+            <span class="text-sm uppercase tracking-wider block">Gelembung Udara</span>
+            <div class="w-32 h-3 bg-blue-900 rounded-full mt-2">
+                <div id="airBar" class="h-full bg-cyan-300 rounded-full transition-all w-full"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="overlay">
+        <h1 id="title" class="text-5xl font-bold mb-4">AQUA RUSH</h1>
+        <p id="message" class="max-w-md px-6 text-blue-100">Jadilah penjaga karang! Kumpulkan mutiara putih dan hindari ubur-ubur ungu agar gelembung udaramu tidak habis.</p>
+        <button id="startBtn" class="btn">Mulai Berenang</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+        const airBar = document.getElementById('airBar');
+        const overlay = document.getElementById('overlay');
+        const startBtn = document.getElementById('startBtn');
+
+        let width, height, player, score, air, gameActive = false;
+        let items = [], enemies = [], bubbles = [];
+
+        function init() {
+            resize();
+            player = {
+                x: width / 4,
+                y: height / 2,
+                radius: 20,
+                targetY: height / 2,
+                color: '#f97316' // Ikan Oranye
+            };
+            createBackgroundBubbles();
+            animate();
+        }
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        function createBackgroundBubbles() {
+            bubbles = [];
+            for(let i=0; i<30; i++) {
+                bubbles.push({
+                    x: Math.random() * width,
+                    y: Math.random() * height,
+                    r: Math.random() * 5 + 2,
+                    speed: Math.random() * 1 + 0.5
+                });
+            }
+        }
+
+        function spawn() {
+            if(!gameActive) return;
+            // Spawn Mutiara
+            if(Math.random() < 0.03) {
+                items.push({
+                    x: width + 20,
+                    y: Math.random() * (height - 100) + 50,
+                    r: 10,
+                    speed: 3 + (score / 50)
+                });
+            }
+            // Spawn Ubur-ubur
+            if(Math.random() < 0.02) {
+                enemies.push({
+                    x: width + 50,
+                    y: Math.random() * (height - 100) + 50,
+                    r: 25,
+                    speed: 2 + (score / 60),
+                    offset: Math.random() * Math.PI * 2
+                });
+            }
+        }
+
+        function update() {
+            if(!gameActive) return;
+
+            spawn();
+
+            // Player smooth move
+            player.y += (player.targetY - player.y) * 0.1;
+
+            // Update Items (Mutiara)
+            items.forEach((item, i) => {
+                item.x -= item.speed;
+                const d = Math.hypot(player.x - item.x, player.y - item.y);
+                if(d < player.radius + item.r) {
+                    score += 10;
+                    scoreEl.innerText = score;
+                    items.splice(i, 1);
+                    air = Math.min(100, air + 5);
+                }
+                if(item.x < -20) items.splice(i, 1);
+            });
+
+            // Update Enemies (Ubur-ubur)
+            enemies.forEach((en, i) => {
+                en.x -= en.speed;
+                en.y += Math.sin(Date.now() / 500 + en.offset) * 2; // Gerakan melayang
+                const d = Math.hypot(player.x - en.x, player.y - en.y);
+                if(d < player.radius + en.r) {
+                    air -= 25;
+                    enemies.splice(i, 1);
+                    if(air <= 0) endGame();
+                }
+                if(en.x < -50) enemies.splice(i, 1);
+            });
+
+            // Air consumption
+            air -= 0.05;
+            airBar.style.width = air + '%';
+            if(air <= 0) endGame();
+
+            // Background bubbles
+            bubbles.forEach(b => {
+                b.y -= b.speed;
+                if(b.y < -10) b.y = height + 10;
+            });
+        }
+
+        function draw() {
+            // Background Gradient
+            const grad = ctx.createLinearGradient(0, 0, 0, height);
+            grad.addColorStop(0, '#0ea5e9');
+            grad.addColorStop(1, '#2563eb');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, width, height);
+
+            // Draw Background Bubbles
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+            bubbles.forEach(b => {
+                ctx.beginPath();
+                ctx.arc(b.x, b.y, b.r, 0, Math.PI*2);
+                ctx.fill();
+            });
+
+            if(gameActive) {
+                // Draw Player (Ikan)
+                ctx.save();
+                ctx.translate(player.x, player.y);
+                ctx.fillStyle = player.color;
+                // Badan
+                ctx.beginPath();
+                ctx.ellipse(0, 0, 25, 15, 0, 0, Math.PI*2);
+                ctx.fill();
+                // Ekor
+                ctx.beginPath();
+                ctx.moveTo(-20, 0);
+                ctx.lineTo(-35, -15);
+                ctx.lineTo(-35, 15);
+                ctx.fill();
+                // Mata
+                ctx.fillStyle = 'white';
+                ctx.beginPath();
+                ctx.arc(12, -4, 5, 0, Math.PI*2);
+                ctx.fill();
+                ctx.fillStyle = 'black';
+                ctx.beginPath();
+                ctx.arc(14, -4, 2, 0, Math.PI*2);
+                ctx.fill();
+                ctx.restore();
+
+                // Draw Pearls
+                items.forEach(item => {
+                    ctx.fillStyle = 'white';
+                    ctx.beginPath();
+                    ctx.arc(item.x, item.y, item.r, 0, Math.PI*2);
+                    ctx.fill();
+                    // Kilauan
+                    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+                    ctx.beginPath();
+                    ctx.arc(item.x-3, item.y-3, 3, 0, Math.PI*2);
+                    ctx.fill();
+                });
+
+                // Draw Jellyfish
+                enemies.forEach(en => {
+                    ctx.fillStyle = '#a855f7';
+                    ctx.beginPath();
+                    ctx.arc(en.x, en.y, en.r, Math.PI, 0);
+                    ctx.fill();
+                    // Kaki ubur-ubur
+                    for(let j=0; j<3; j++) {
+                        ctx.beginPath();
+                        ctx.moveTo(en.x - 15 + (j*15), en.y);
+                        ctx.lineTo(en.x - 15 + (j*15), en.y + 20 + Math.sin(Date.now()/200 + j)*5);
+                        ctx.strokeStyle = '#a855f7';
+                        ctx.lineWidth = 4;
+                        ctx.stroke();
+                    }
+                });
+            }
+        }
+
+        function animate() {
+            update();
+            draw();
+            requestAnimationFrame(animate);
+        }
+
+        function endGame() {
+            gameActive = false;
+            overlay.style.display = 'flex';
+            document.getElementById('title').innerText = "WAKTU HABIS!";
+            document.getElementById('message').innerText = `Kamu berhasil mengumpulkan ${score} mutiara. Terumbu karang sangat berterima kasih!`;
+            startBtn.innerText = "Berenang Lagi";
+        }
+
+        // Controls
+        const handleInput = (e) => {
+            const y = e.touches ? e.touches[0].clientY : e.clientY;
+            player.targetY = Math.max(50, Math.min(height - 50, y));
+        };
+
+        window.addEventListener('mousemove', handleInput);
+        window.addEventListener('touchmove', handleInput, {passive: false});
+
+        startBtn.addEventListener('click', () => {
+            score = 0;
+            air = 100;
+            scoreEl.innerText = '0';
+            items = [];
+            enemies = [];
+            gameActive = true;
+            overlay.style.display = 'none';
+        });
+
+        window.addEventListener('resize', resize);
+        window.onload = init;
+    </script>
+</body>
+</html>
